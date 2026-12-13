@@ -104,6 +104,47 @@ mit ERESOLVE ab. Die Hauptversion ist bei Dependabot deshalb auf ignoriert geset
 Sobald `@astrojs/check` TypeScript 7 unterstuetzt, faellt die Sperre weg — dann im
 zugehoerigen Dependabot-PR `@dependabot unignore` kommentieren.
 
+**`css-what` steht per `overrides` auf `^8.1.0`.** Das ist eine Uebersteuerung gegen
+den Willen eines Elternpakets, also die scharfe Variante — sie steht hier, weil es
+keinen Weg von oben gibt. Die Kette lautet
+`astro → svgo@4.1.0 → css-select@6.0.0 → css-what`. `css-select@7.0.0` verlangt
+`css-what@^8` und waere der saubere Weg, aber `svgo@4.1.0` — die neueste — pinnt
+`css-select@^6.0.0` und schneidet ihn ab.
+
+Drei Funde vom 12.12.2026 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
+GHSA-9j36-46c5-8qff) betreffen `css-what` bis einschliesslich 8.0.0, also auch die
+zuvor eingebundene 7.0.0: `parse()` und `stringify()` laufen bei tief verschachtelten
+Selektoren in einen Stapelueberlauf, und `stringify()` gab rohe CSS-Regelgrenzen
+wieder heraus. **Die CI hat das nicht gemeldet**, weil `scripts/audit.mjs` nur bei
+`high` und `critical` abbricht und alle drei `moderate` sind — das ist richtig so,
+heisst aber: mittlere Funde fallen nur in der Dependabot-Ansicht auf.
+
+Nachgewiesen vor dem Einbauen, mit Gegenprobe gegen 7.0.0:
+
+| Fall | `css-what@7.0.0` | `css-what@8.1.0` |
+|---|---|---|
+| Selektor mit 20 000 Ebenen | `RangeError: Maximum call stack size exceeded` | kein Fehler |
+| `.scope }body{color:red}x` | angenommen, roh wieder ausgegeben | abgewiesen |
+
+Dass `css-select@6` gegen `css-what@8` traegt, ist nicht erschlossen, sondern
+gemessen: `svgo` mit `preset-default` und mit `inlineStyles` — das Plugin, das
+`css-select` und damit `css-what` ueberhaupt aufruft — laeuft durch und loest die
+Selektoren richtig auf. `dist/` ist vorher und nachher byte-gleich, bis auf das
+`Expires` der `security.txt`, das ohnehin bei jedem Bau wandert. Eine neue
+Node-Anforderung entsteht nicht: `css-what@8.1.0` will `>=20.19.0`, `astro`
+verlangt ohnehin `>=22.23.4`.
+
+**Weg damit, sobald `svgo` auf `css-select@^7` hebt.** Dann loest sich die Kette von
+selbst, und der Eintrag unter `overrides` gehoert aus der `package.json` entfernt.
+Dependabot verfolgt `overrides` nicht — die Zeile veraltet also still, und nur
+dieser Absatz erinnert daran.
+
+**Eine Sperrdatei fuer diese CI nie unter Windows erzeugen.** npm 11.9.0 entfernt
+dort die `libc`-Angaben der plattformabhaengigen Optionalpakete — beim Einbau dieser
+Uebersteuerung waren das 34 Eintraege und 106 geloeschte Zeilen, die nichts mit der
+Aenderung zu tun hatten. Entweder unter Linux erzeugen oder, wie hier, nur den einen
+betroffenen Eintrag von Hand uebernehmen und mit `npm ci` gegenpruefen.
+
 ## E-Mail-Transport: MTA-STS und TLS-RPT
 
 MTA-STS zwingt sendende Server, Post an diese Domain nur ueber geprueftes TLS
